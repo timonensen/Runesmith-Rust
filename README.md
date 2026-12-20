@@ -2,16 +2,21 @@
 
 Runesmith is a Rust desktop runepage editor for League of Legends. It uses a native egui interface and communicates only with the local League Client Update (LCU) API.
 
+The Purpose of this App is to have a simple offline Runeeditor that automatically applies your own Runepages to your League client, based on Champion and Role Selection.
+Popular Runeeditors are (atleast in my opinion) bloated with META Builds and Proplay examples. With Runesmith you can create your own Runepages fitting your own playstyle without having to endure extensive Ads!
+
+This App will always be Ad free!
+
 ## Features
 
 - Create, edit, and delete named runepages associated with champions.
 - Select primary and secondary rune trees, six runes, and three stat shards.
-- Store runepages, game data, and downloaded LCU assets locally for offline use.
-- Refresh champion, rune, and item data and cache their icons whenever the LCU is available.
-- Search champions by name while creating or editing a runepage.
-- Monitor champion select and apply the most recently saved matching runepage.
+- During Champselect the most recently saved matching runepage will be applied.
+- A Runepage will be applied if the following criteria are met:
+    - A Runepage exists that has the Champion assigned that was Locked in
+    - The Champion is played in any of the selected Roles for the Runepage (If no Roles are selected the Runepage will be applied regardless of currently assigned Role)
+    - If multiply Runepages exist that fulfill the above criteria the most recent will bne applied
 - Optionally register a background helper to start at user sign-in on Windows, macOS, or Linux. The helper waits for League and does not need a separate manual launch.
-- Use a dark navy interface accented with the blue and orange from the application icon.
 
 ## Build and run
 
