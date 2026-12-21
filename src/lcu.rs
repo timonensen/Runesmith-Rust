@@ -111,7 +111,7 @@ fn monitor(root: PathBuf, status: Arc<Mutex<String>>) {
     loop {
         match lock_file.try_lock_exclusive() {
             Ok(()) => break,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            Err(error) if is_lock_contention(&error) => {
                 set_status(&status, "Another Runesmith monitor is active; waiting");
                 thread::sleep(Duration::from_secs(2));
             }
@@ -396,6 +396,11 @@ fn discover_client(root: &Path, status: &Arc<Mutex<String>>) -> Result<Option<Lc
         }
     }
     Ok(None)
+}
+
+fn is_lock_contention(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::WouldBlock
+        || (cfg!(windows) && error.raw_os_error() == Some(33))
 }
 
 fn report_error(root: &Path, status: &Arc<Mutex<String>>, message: &str) {
@@ -712,6 +717,19 @@ mod tests {
         fs::write(&path, "not:a:valid:file").expect("write fixture");
         assert!(read_lockfile(&path).is_err());
         fs::remove_file(path).expect("remove fixture");
+    }
+
+    #[test]
+    fn treats_would_block_as_lock_contention() {
+        let error = std::io::Error::from(std::io::ErrorKind::WouldBlock);
+        assert!(is_lock_contention(&error));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn treats_windows_lock_violation_as_lock_contention() {
+        let error = std::io::Error::from_raw_os_error(33);
+        assert!(is_lock_contention(&error));
     }
 
     #[test]
