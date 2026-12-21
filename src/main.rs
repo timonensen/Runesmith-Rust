@@ -5,6 +5,7 @@ mod data;
 mod lcu;
 mod model;
 mod store;
+mod update;
 
 use std::path::PathBuf;
 

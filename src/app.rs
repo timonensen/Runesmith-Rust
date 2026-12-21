@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -10,6 +11,17 @@ use crate::data;
 use crate::lcu;
 use crate::model::{Champion, GameData, Role, Rune, RunePage, RuneTree};
 use crate::store::{append_log, cached_asset_path, Store};
+use crate::update::{self, UpdateEvent, UpdateInfo};
+
+enum UpdateStatus {
+    Checking,
+    UpToDate,
+    Available(UpdateInfo),
+    Downloading,
+    Restarting,
+    Failed(String),
+    Unsupported,
+}
 
 pub struct RunesmithApp {
     store: Store,
@@ -28,6 +40,9 @@ pub struct RunesmithApp {
     show_options: bool,
     log_text: String,
     log_error: Option<String>,
+    update_status: UpdateStatus,
+    update_sender: Sender<UpdateEvent>,
+    update_receiver: Receiver<UpdateEvent>,
 }
 
 impl RunesmithApp {
@@ -65,6 +80,13 @@ impl RunesmithApp {
         } else {
             lcu::start_monitor(store.root.clone())
         };
+        let (update_sender, update_receiver) = mpsc::channel();
+        let update_status = if cfg!(windows) {
+            update::check_for_updates(update_sender.clone());
+            UpdateStatus::Checking
+        } else {
+            UpdateStatus::Unsupported
+        };
         Self {
             store,
             game_data,
@@ -82,7 +104,53 @@ impl RunesmithApp {
             show_options: false,
             log_text: String::new(),
             log_error: None,
+            update_status,
+            update_sender,
+            update_receiver,
         }
+    }
+
+    fn poll_update_events(&mut self, ctx: &egui::Context) {
+        loop {
+            match self.update_receiver.try_recv() {
+                Ok(UpdateEvent::Checked(Ok(Some(release)))) => {
+                    self.update_status = UpdateStatus::Available(release);
+                    ctx.request_repaint();
+                }
+                Ok(UpdateEvent::Checked(Ok(None))) => {
+                    self.update_status = UpdateStatus::UpToDate;
+                    ctx.request_repaint();
+                }
+                Ok(UpdateEvent::Checked(Err(error))) => {
+                    self.update_status = UpdateStatus::Failed(error);
+                    ctx.request_repaint();
+                }
+                Ok(UpdateEvent::Installed(Ok(()))) => {
+                    self.update_status = UpdateStatus::Restarting;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                Ok(UpdateEvent::Installed(Err(error))) => {
+                    self.update_status = UpdateStatus::Failed(error);
+                    ctx.request_repaint();
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.update_status =
+                        UpdateStatus::Failed("The update worker stopped unexpectedly.".to_owned());
+                    break;
+                }
+            }
+        }
+    }
+
+    fn check_for_updates(&mut self) {
+        self.update_status = UpdateStatus::Checking;
+        update::check_for_updates(self.update_sender.clone());
+    }
+
+    fn install_update(&mut self, release: UpdateInfo) {
+        self.update_status = UpdateStatus::Downloading;
+        update::install_update(release, self.update_sender.clone());
     }
 
     fn refresh_game_data(&mut self) {
@@ -225,6 +293,7 @@ impl RunesmithApp {
 
 impl eframe::App for RunesmithApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_update_events(ctx);
         if self.show_initial_lcu_notice {
             let mut close_app = false;
             egui::Window::new("League of Legends is required")
@@ -277,11 +346,19 @@ impl eframe::App for RunesmithApp {
 
         egui::TopBottomPanel::bottom("navigation_bar").show(ctx, |ui| {
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                if ui
+                let options_button = ui
                     .button(egui::RichText::new("⚙").size(20.0))
-                    .on_hover_text("Options")
-                    .clicked()
-                {
+                    .on_hover_text("Options");
+                if matches!(&self.update_status, UpdateStatus::Available(_)) {
+                    ui.painter().text(
+                        options_button.rect.right_top() + egui::vec2(-3.0, 2.0),
+                        egui::Align2::RIGHT_TOP,
+                        "↑",
+                        egui::FontId::proportional(14.0),
+                        egui::Color32::from_rgb(255, 136, 0),
+                    );
+                }
+                if options_button.clicked() {
                     self.show_options = true;
                     self.show_full_log = false;
                 }
@@ -371,6 +448,51 @@ impl eframe::App for RunesmithApp {
             } else if self.show_options {
                 ui.heading("Options");
                 ui.separator();
+                ui.heading("Application updates");
+                ui.label(format!("Current version: {}", update::VERSION));
+                let mut check_for_updates = false;
+                let mut install_release = None;
+                match &self.update_status {
+                    UpdateStatus::Checking => {
+                        ui.add_enabled(false, egui::Button::new("Checking for updates..."));
+                    }
+                    UpdateStatus::UpToDate => {
+                        ui.label("Runesmith is up to date.");
+                        if ui.button("Check again").clicked() {
+                            check_for_updates = true;
+                        }
+                    }
+                    UpdateStatus::Available(release) => {
+                        if ui
+                            .button(format!("Update to v{}", release.version))
+                            .clicked()
+                        {
+                            install_release = Some(release.clone());
+                        }
+                    }
+                    UpdateStatus::Downloading => {
+                        ui.add_enabled(false, egui::Button::new("Downloading update..."));
+                    }
+                    UpdateStatus::Restarting => {
+                        ui.add_enabled(false, egui::Button::new("Restarting to install update..."));
+                    }
+                    UpdateStatus::Failed(error) => {
+                        ui.label(format!("Update failed: {error}"));
+                        if ui.button("Retry update check").clicked() {
+                            check_for_updates = true;
+                        }
+                    }
+                    UpdateStatus::Unsupported => {
+                        ui.label("Automatic updates are currently available on Windows only.");
+                    }
+                }
+                if check_for_updates {
+                    self.check_for_updates();
+                }
+                if let Some(release) = install_release {
+                    self.install_update(release);
+                }
+                ui.add_space(12.0);
                 ui.heading("Background helper");
                 let mut enabled = self.auto_launch_enabled;
                 if ui
