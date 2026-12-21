@@ -25,6 +25,7 @@ pub struct RunesmithApp {
     champion_search: String,
     show_initial_lcu_notice: bool,
     show_full_log: bool,
+    show_options: bool,
     log_text: String,
     log_error: Option<String>,
 }
@@ -78,6 +79,7 @@ impl RunesmithApp {
             champion_search: String::new(),
             show_initial_lcu_notice,
             show_full_log: false,
+            show_options: false,
             log_text: String::new(),
             log_error: None,
         }
@@ -108,6 +110,7 @@ impl RunesmithApp {
 
     fn start_new_page(&mut self) {
         self.show_full_log = false;
+        self.show_options = false;
         self.draft = new_page();
         self.editing_id = None;
         self.message.clear();
@@ -115,6 +118,7 @@ impl RunesmithApp {
 
     fn load_page(&mut self, id: &str) {
         self.show_full_log = false;
+        self.show_options = false;
         if let Some(page) = self.pages.iter().find(|page| page.id == id) {
             self.draft = page.clone();
             self.editing_id = Some(page.id.clone());
@@ -258,24 +262,29 @@ impl eframe::App for RunesmithApp {
                         .strong(),
                 );
                 ui.separator();
-                ui.label(self.status_text());
-                if ui.button("View full log").clicked() {
-                    self.show_full_log = true;
-                    self.refresh_log();
-                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut enabled = self.auto_launch_enabled;
-                    if ui
-                        .checkbox(
-                            &mut enabled,
-                            egui::RichText::new("Start background helper at login")
-                                .color(dropdown_option_text_color()),
-                        )
-                        .changed()
-                    {
-                        self.set_auto_launch(enabled);
+                    if ui.button("View full log").clicked() {
+                        self.show_full_log = true;
+                        self.refresh_log();
                     }
+                    ui.add_sized(
+                        [ui.available_width(), ui.spacing().interact_size.y],
+                        egui::Label::new(self.status_text()).truncate(),
+                    );
                 });
+            });
+        });
+
+        egui::TopBottomPanel::bottom("navigation_bar").show(ctx, |ui| {
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if ui
+                    .button(egui::RichText::new("⚙").size(20.0))
+                    .on_hover_text("Options")
+                    .clicked()
+                {
+                    self.show_options = true;
+                    self.show_full_log = false;
+                }
             });
         });
 
@@ -358,6 +367,26 @@ impl eframe::App for RunesmithApp {
                                     .desired_rows(30),
                             );
                         });
+                }
+            } else if self.show_options {
+                ui.heading("Options");
+                ui.separator();
+                ui.heading("Background helper");
+                let mut enabled = self.auto_launch_enabled;
+                if ui
+                    .checkbox(
+                        &mut enabled,
+                        egui::RichText::new("Start background helper at login")
+                            .color(dropdown_option_text_color()),
+                    )
+                    .changed()
+                {
+                    self.set_auto_launch(enabled);
+                }
+                ui.label("Runesmith will monitor League in the background after you sign in.");
+                if !self.message.is_empty() {
+                    ui.add_space(8.0);
+                    ui.label(&self.message);
                 }
             } else {
                 egui::ScrollArea::vertical()
