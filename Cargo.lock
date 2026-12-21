@@ -3085,6 +3085,7 @@ dependencies = [
  "fs2",
  "image",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "sysinfo",

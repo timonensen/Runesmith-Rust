@@ -28,7 +28,7 @@ cargo run
 
 Run League at least once with the LCU available to populate the local cache. Runesmith uses cached content while League is closed or unavailable. If there is no usable cache and Runesmith cannot connect to League, it displays a notice and closes when acknowledged; start League and reopen Runesmith to perform the first sync. On Windows, the application and its background helper run without opening a terminal window.
 
-Enable **Start background helper at login** in the top bar to have Runesmith monitor the LCU in the background. The helper starts at sign-in and waits for League; disable the option in the desktop app to remove the startup entry.
+Open **Options** from the gear button in the lower-left corner to manage the background helper and application updates. Runesmith checks for a newer Windows release at startup; when one is available, an upward arrow appears on the Options button. Choose **Update** in Options to download and install it. The background helper starts at sign-in and waits for League; disable its option to remove the startup entry.
 
 ## Local data
 

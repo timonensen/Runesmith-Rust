@@ -16,6 +16,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build release binary
+        env:
+          RUNESMITH_VERSION: ${{ github.ref_name }}
         run: cargo build --release
 
       - name: Package binary
@@ -27,6 +29,8 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: Runesmith ${{ github.ref_name }}
-          files: runesmith-windows.zip
+          files: |
+            runesmith-windows.zip
+            target/release/runesmith.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
